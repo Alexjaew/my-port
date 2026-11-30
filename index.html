@@ -1897,7 +1897,31 @@ function currencySymbol() {
 }
 
 // ฟิลด์ที่เป็น "จำนวนเงิน" (ต้องแปลงสกุลเงิน) ต่างจาก % หรือจำนวนหุ้นที่ไม่ต้องแปลง
-const CURRENCY_FIELDS = ['price', 'มูลค่าปัจจุบัน', 'ทุน  FIFO', 'ราคา FIFO', 'กำไร AVG', 'กำไร FIFO'];
+const CURRENCY_FIELDS = ['price', 'มูลค่าปัจจุบัน', 'ทุน  FIFO', 'ราคา FIFO', 'ทุน  AVG', 'ทุน AVG', 'ราคา AVG', 'กำไร AVG', 'กำไร FIFO'];
+
+// ดึงต้นทุนรวมตามฐาน AVG (ใช้คอลัมน์ในชีตถ้ามี หรือคำนวณจาก มูลค่าปัจจุบัน - กำไร AVG)
+function getCostBasis(r, basis = state.basis) {
+  if (basis === 'AVG') {
+    const direct = Number(r['ทุน  AVG'] ?? r['ทุน AVG']);
+    if (isFinite(direct) && direct > 0) return direct;
+    const val = Number(r['มูลค่าปัจจุบัน']) || 0;
+    const pl = Number(r['กำไร AVG']);
+    if (isFinite(pl)) return Math.max(0, val - pl);
+  }
+  return Number(r['ทุน  FIFO']) || 0;
+}
+
+// ดึงต้นทุนเฉลี่ยต่อหุ้นตามฐาน AVG
+function getAvgPriceBasis(r, basis = state.basis) {
+  if (basis === 'AVG') {
+    const direct = Number(r['ราคา AVG']);
+    if (isFinite(direct) && direct > 0) return direct;
+    const shares = Number(r['จำนวนหุ้น']) || 0;
+    const cost = getCostBasis(r, 'AVG');
+    if (shares > 0 && cost > 0) return cost / shares;
+  }
+  return Number(r['ราคา FIFO']) || 0;
+}
 
 function getFilteredSummaryRows() {
   if (!state.summary) return [];
@@ -1954,7 +1978,7 @@ function getPortfolioStats() {
   rows.filter(r => r['หุ้น'] !== 'USD').forEach(r => {
     const k = isThaiPortName(r['ชื่อ port']) ? thbRate : 1;   // ไม่มีเรท -> ตัดพอร์ตไทยออก เหมือนที่อื่น
     stockValue += (Number(r['มูลค่าปัจจุบัน']) || 0) * k;
-    stockCost += (Number(r['ทุน  FIFO']) || 0) * k;
+    stockCost += getCostBasis(r, 'AVG') * k;
   });
   const total = stockValue + Math.max(getCashBalance(), 0);
   const deposits = getPrincipalBalance();      // ยอดฝากรวมทั้งหมด (ไม่หักยอดถอน)
@@ -1973,7 +1997,7 @@ function renderHero() {
   let marketValue = 0, costValue = 0;
   rows.forEach(r => {
     marketValue += Number(r['มูลค่าปัจจุบัน']) || 0;
-    costValue += Number(r['ทุน  FIFO']) || 0;
+    costValue += getCostBasis(r, 'AVG');
   });
 
   // เงินสดเป็น USD เสมอ ไม่รวมกับพอร์ตไทย
@@ -2182,7 +2206,7 @@ function renderOverviewCard() {
     const ticker = r['หุ้น'];
     const isThaiRow = isThaiPortName(r['ชื่อ port']);
     const raw = Number(r['มูลค่าปัจจุบัน']) || 0;
-    const cost = Number(r['ทุน  FIFO']) || 0;
+    const cost = getCostBasis(r, 'AVG');
     let cat;
     if (isThaiRow) {
       hasThai = true;
@@ -2627,8 +2651,8 @@ function renderAllocList() {
     const color = CHART_COLORS[i % CHART_COLORS.length];
     const ticker = r['หุ้น'];
     const currentPrice = Number(r['price']) || 0;
-    const avgCostPerShare = Number(r['ราคา FIFO']) || 0;
-    const totalCostBasis = Number(r['ทุน  FIFO']) || 0;
+    const avgCostPerShare = getAvgPriceBasis(r, basis);
+    const totalCostBasis = getCostBasis(r, basis);
     const inputVal = state.dcaInputs[ticker] || '';
     const targetPriceInputVal = state.targetPriceInputs[ticker] || '';
     const targetVal = state.allocTargets[ticker];
@@ -2864,7 +2888,7 @@ function renderDcaResultHtml(row, amountStr, totalPortfolioValue, sym) {
   sym = sym || '$';
   const currentPrice = Number(row['price']) || 0;
   const currentShares = Number(row['จำนวนหุ้น']) || 0;
-  const currentAvgCost = Number(row['ราคา FIFO']) || 0;
+  const currentAvgCost = getAvgPriceBasis(row);
   const currentValue = Number(row['มูลค่าปัจจุบัน']) || 0;
   const ticker = row['หุ้น'];
   const targetVal = state.allocTargets[ticker];
@@ -2911,7 +2935,7 @@ function renderTargetPriceResultHtml(row, priceStr, sym) {
   sym = sym || '$';
   const currentPrice = Number(row['price']) || 0;
   const currentShares = Number(row['จำนวนหุ้น']) || 0;
-  const currentAvgCost = Number(row['ราคา FIFO']) || 0;
+  const currentAvgCost = getAvgPriceBasis(row);
   const currentLine = `<div class="dca-current">Now: <b>${sym}${fmt(currentAvgCost)}</b> -  <b>${fmt(currentShares,4)}</b> </div>`;
 
   const targetPrice = Number(priceStr);
@@ -3399,7 +3423,7 @@ function renderHoldingsTable() {
     const barColor = !hasT ? 'var(--ink-soft)' : (over ? '#D9483B' : getRoomColor(ratio));
     const tgLabel = hasT ? `<span class="hr-tg ${over ? 'over' : ''}">${over ? 'Over' : 'Target'} ${+tgt.toFixed(1)}%</span>` : '';
     const price = Number(r['price']) || 0;
-    const avg = Number(r['ราคา FIFO']) || 0;
+    const avg = getAvgPriceBasis(r, basis);
     const costCls = avg === 0 ? '' : (avg < price ? 'up' : (avg > price ? 'down' : ''));
     let sub = ` ${sym}${fmt(price)} / <span class="hr-cost ${costCls}">${sym}${fmt(avg)}</span>`;
     if (state.port === 'ALL' && r['ชื่อ port']) sub += ` - ${r['ชื่อ port']}`;
@@ -3514,9 +3538,9 @@ function renderDrawerSummary(r) {
         <div class="dr-basis">${basis}</div>
       </div>
       ${tile('Price', sym + fmt(Number(r['price']) || 0))}
-      ${tile('Average Cost', sym + fmt(Number(r['ราคา FIFO']) || 0),
+      ${tile('Average Cost', sym + fmt(getAvgPriceBasis(r, basis)),
   (() => {
-    const a = Number(r['ราคา FIFO']) || 0, p = Number(r['price']) || 0;
+    const a = getAvgPriceBasis(r, basis), p = Number(r['price']) || 0;
     return a && p ? (a < p ? 'up' : (a > p ? 'down' : '')) : '';
   })())}
     </div>
@@ -3700,7 +3724,7 @@ function drawStockChart(ticker, rows, days) {
 
   // เส้นต้นทุนเฉลี่ย (FIFO) ของหุ้นตัวนี้
   const srow = (state.summary?.rows || []).find(r => r['หุ้น'] === ticker && (state.port === 'ALL' || r['ชื่อ port'] === state.port));
-  const avg = srow ? Number(srow['ราคา FIFO']) || 0 : 0;
+  const avg = srow ? getAvgPriceBasis(srow) : 0;
 
   // ช่วงแกน Y ให้ครอบทุกไส้เทียน
   const lo = Math.min(...candles.map(x => x.l));
