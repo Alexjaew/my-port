@@ -19,9 +19,6 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js" defer></script>
   
 <style>
-  /* ชื่อหุ้น + ระยะเวลาถือ ในหัวแผงรายละเอียด */
-.drawer-title{display:flex;align-items:center;gap:8px}
-.drawer-title .hr-hold{font-size:11px;padding:2px 8px;font-weight:600}
   :root {
     --ink: #0E1116;
     --ink-soft: #4A5160;
@@ -1492,11 +1489,7 @@
     <div class="tcard">
       <div class="tcard-head">
         <div class="tcard-title" id="holdingsTitle">Holdings</div>
-        <div class="basis-toggle-inline" id="basisToggle" style="margin-left:auto">
-          <div class="basis-btn-inline active" data-basis="AVG">AVG</div>
-          <div class="basis-btn-inline" data-basis="FIFO">FIFO</div>
-        </div>
-        <button class="pill-btn" id="holdingsAddBtn"><i class="ti ti-plus"></i> Add Asset</button>
+        <button class="pill-btn" id="holdingsAddBtn" style="margin-left:auto"><i class="ti ti-plus"></i> Add Asset</button>
       </div>
       <div class="tscroll" id="holdingsTable"></div>
     </div>
@@ -1809,7 +1802,7 @@ async function loadRest() {
     renderHeroBgChart();
     renderHoldingsTable();
     renderTransactions();
-    if (state.detailTicker) { renderLastBuy(); renderDrawerTitle(state.detailRow); }
+    if (state.detailTicker) renderLastBuy();
     cacheSnapshot();
   } catch (err) {
     console.error('loadRest failed:', err);
@@ -1897,7 +1890,7 @@ function currencySymbol() {
 }
 
 // ฟิลด์ที่เป็น "จำนวนเงิน" (ต้องแปลงสกุลเงิน) ต่างจาก % หรือจำนวนหุ้นที่ไม่ต้องแปลง
-const CURRENCY_FIELDS = ['price', 'มูลค่าปัจจุบัน', 'ทุน  FIFO', 'ราคา FIFO', 'กำไร AVG', 'กำไร FIFO'];
+const CURRENCY_FIELDS = ['price', 'มูลค่าปัจจุบัน', 'ทุน AVG', 'ราคา AVG', 'กำไร AVG'];
 
 function getFilteredSummaryRows() {
   if (!state.summary) return [];
@@ -1954,7 +1947,7 @@ function getPortfolioStats() {
   rows.filter(r => r['หุ้น'] !== 'USD').forEach(r => {
     const k = isThaiPortName(r['ชื่อ port']) ? thbRate : 1;   // ไม่มีเรท -> ตัดพอร์ตไทยออก เหมือนที่อื่น
     stockValue += (Number(r['มูลค่าปัจจุบัน']) || 0) * k;
-    stockCost += (Number(r['ทุน  FIFO']) || 0) * k;
+    stockCost += (Number(r['ทุน AVG']) || 0) * k;
   });
   const total = stockValue + Math.max(getCashBalance(), 0);
   const deposits = getPrincipalBalance();      // ยอดฝากรวมทั้งหมด (ไม่หักยอดถอน)
@@ -1973,7 +1966,7 @@ function renderHero() {
   let marketValue = 0, costValue = 0;
   rows.forEach(r => {
     marketValue += Number(r['มูลค่าปัจจุบัน']) || 0;
-    costValue += Number(r['ทุน  FIFO']) || 0;
+    costValue += Number(r['ทุน AVG']) || 0;
   });
 
   // เงินสดเป็น USD เสมอ ไม่รวมกับพอร์ตไทย
@@ -2182,7 +2175,7 @@ function renderOverviewCard() {
     const ticker = r['หุ้น'];
     const isThaiRow = isThaiPortName(r['ชื่อ port']);
     const raw = Number(r['มูลค่าปัจจุบัน']) || 0;
-    const cost = Number(r['ทุน  FIFO']) || 0;
+    const cost = Number(r['ทุน AVG']) || 0;
     let cat;
     if (isThaiRow) {
       hasThai = true;
@@ -2315,7 +2308,7 @@ async function renderDonutChart() {
   const items = sorted.map(r => ({
     ticker: r['หุ้น'],
     value: Number(r['มูลค่าปัจจุบัน']) || 0,
-    plPct: (basis === 'AVG' ? Number(r['กำไร% AVG']) : Number(r['กำไร% FIFO'])) * 100,
+    plPct: (Number(r['กำไร% AVG']) || 0) * 100,
     isCash: false
   }));
   if (cashBalance > 0) {
@@ -2415,7 +2408,7 @@ function renderPLChart() {
   const sym = currencySymbol();
 
   const withData = rows.map(r => {
-    const raw = Number(basis === 'AVG' ? r['กำไร% AVG'] : r['กำไร% FIFO']);
+    const raw = Number(r['กำไร% AVG']);
     return {
       ticker: r['หุ้น'],
       value:  Number(r['มูลค่าปัจจุบัน']) || 0,
@@ -2621,14 +2614,14 @@ function renderAllocList() {
   el.innerHTML = sorted.map((r, i) => {
     const value = Number(r['มูลค่าปัจจุบัน']) || 0;
     const pct = (value / total) * 100;
-    const profit = basis === 'AVG' ? Number(r['กำไร AVG']) : Number(r['กำไร FIFO']);
-    const profitPct = basis === 'AVG' ? Number(r['กำไร% AVG']) : Number(r['กำไร% FIFO']);
+    const profit = Number(r['กำไร AVG']) || 0;
+    const profitPct = Number(r['กำไร% AVG']) || 0;
     const up = profit >= 0;
     const color = CHART_COLORS[i % CHART_COLORS.length];
     const ticker = r['หุ้น'];
     const currentPrice = Number(r['price']) || 0;
-    const avgCostPerShare = Number(r['ราคา FIFO']) || 0;
-    const totalCostBasis = Number(r['ทุน  FIFO']) || 0;
+    const avgCostPerShare = Number(r['ราคา AVG']) || 0;
+    const totalCostBasis = Number(r['ทุน AVG']) || 0;
     const inputVal = state.dcaInputs[ticker] || '';
     const targetPriceInputVal = state.targetPriceInputs[ticker] || '';
     const targetVal = state.allocTargets[ticker];
@@ -2864,7 +2857,7 @@ function renderDcaResultHtml(row, amountStr, totalPortfolioValue, sym) {
   sym = sym || '$';
   const currentPrice = Number(row['price']) || 0;
   const currentShares = Number(row['จำนวนหุ้น']) || 0;
-  const currentAvgCost = Number(row['ราคา FIFO']) || 0;
+  const currentAvgCost = Number(row['ราคา AVG']) || 0;
   const currentValue = Number(row['มูลค่าปัจจุบัน']) || 0;
   const ticker = row['หุ้น'];
   const targetVal = state.allocTargets[ticker];
@@ -2911,7 +2904,7 @@ function renderTargetPriceResultHtml(row, priceStr, sym) {
   sym = sym || '$';
   const currentPrice = Number(row['price']) || 0;
   const currentShares = Number(row['จำนวนหุ้น']) || 0;
-  const currentAvgCost = Number(row['ราคา FIFO']) || 0;
+  const currentAvgCost = Number(row['ราคา AVG']) || 0;
   const currentLine = `<div class="dca-current">Now: <b>${sym}${fmt(currentAvgCost)}</b> -  <b>${fmt(currentShares,4)}</b> </div>`;
 
   const targetPrice = Number(priceStr);
@@ -2922,7 +2915,7 @@ function renderTargetPriceResultHtml(row, priceStr, sym) {
     return `${currentLine}<span class="dca-calc-hint">No shares held to calculate with</span>`;
   }
 
-  // กำไร/ขาดทุนถ้าขายทั้งหมดที่ราคาเป้าหมาย (เทียบต้นทุนเฉลี่ย FIFO)
+  // กำไร/ขาดทุนถ้าขายทั้งหมดที่ราคาเป้าหมาย (เทียบต้นทุนเฉลี่ย AVG)
   const estProfit = (targetPrice - currentAvgCost) * currentShares;
   const estProfitPct = currentAvgCost ? (targetPrice - currentAvgCost) / currentAvgCost : 0;
   const isGain = estProfit >= 0;
@@ -3053,15 +3046,7 @@ function populatePortSelect() {
   if (sortedPorts.includes('1 St')) sel.value = '1 St';
 }
 
-document.getElementById('basisToggle').addEventListener('click', (e) => {
-  const btn = e.target.closest('.basis-btn-inline');
-  if (!btn) return;
-  document.querySelectorAll('.basis-btn-inline').forEach(b => b.classList.remove('active'));
-  btn.classList.add('active');
-  state.basis = btn.dataset.basis;
-  renderAllocList();
-  renderBarChart();
-});
+// basis ใช้ AVG ตลอด
 
 document.getElementById('editCashBtn').addEventListener('click', async () => {
   const currentText = document.getElementById('heroCashValue').textContent.replace(/[^0-9.\-]/g, '');
@@ -3386,7 +3371,7 @@ function renderHoldingsTable() {
   box.innerHTML = '<div class="hlist">' + sorted.map((r, i) => {
     const t = r['หุ้น'];
     const val = Number(r['มูลค่าปัจจุบัน']) || 0;
-    const pp = Number(basis === 'AVG' ? r['กำไร% AVG'] : r['กำไร% FIFO']) || 0;
+    const pp = Number(r['กำไร% AVG']) || 0;
     const color = CHART_COLORS[i % CHART_COLORS.length];
     const weight = val / total * 100;
     const tgt = Number(state.allocTargets[t]) || 0;
@@ -3399,7 +3384,7 @@ function renderHoldingsTable() {
     const barColor = !hasT ? 'var(--ink-soft)' : (over ? '#D9483B' : getRoomColor(ratio));
     const tgLabel = hasT ? `<span class="hr-tg ${over ? 'over' : ''}">${over ? 'Over' : 'Target'} ${+tgt.toFixed(1)}%</span>` : '';
     const price = Number(r['price']) || 0;
-    const avg = Number(r['ราคา FIFO']) || 0;
+    const avg = Number(r['ราคา AVG']) || 0;
     const costCls = avg === 0 ? '' : (avg < price ? 'up' : (avg > price ? 'down' : ''));
     let sub = ` ${sym}${fmt(price)} / <span class="hr-cost ${costCls}">${sym}${fmt(avg)}</span>`;
     if (state.port === 'ALL' && r['ชื่อ port']) sub += ` - ${r['ชื่อ port']}`;
@@ -3476,8 +3461,11 @@ function renderLastBuy() {
   const amt = Number(hit.amount);
   const amtHtml = isFinite(amt) && amt > 0
     ? `<span class="dr-lb-amt"><small>Invested</small>${tsym}${fmt(amt)}</span>` : '';
-  
-  el.innerHTML = `<span class="dr-lb-l">Last Buy</span><span class="dr-lb-v">${tsym}${fmt(bp)}</span><span class="dr-lb-dt">${dl}</span>${amtHtml}${delta}`;
+  const holdInfo = getHoldingInfo(ticker, port);
+  const holdHtml = holdInfo
+    ? `<span class="dr-hold" title="${holdInfo.firstDate ? 'First buy: ' + holdInfo.firstDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : ''}"><i class="ti ti-clock"></i>${escapeHtml(formatHoldingDuration(holdInfo.days))}</span>`
+    : '';
+  el.innerHTML = `<span class="dr-lb-l">Last Buy</span><span class="dr-lb-v">${tsym}${fmt(bp)}</span><span class="dr-lb-dt">${dl}</span>${amtHtml}${delta}${holdHtml}`;
 }
 
 // % เปลี่ยนแปลงรายวันล่าสุดจากชีต Summary (คอลัมน์ chg%) แสดงทันทีที่เปิดแผง ไม่ต้องรอ/พึ่งกราฟ
@@ -3490,20 +3478,15 @@ function renderLiveChg(r) {
   const col = v === 0 ? 'var(--ink-soft)' : (v > 0 ? 'var(--gain)' : 'var(--loss)');
   el.innerHTML = `<span style="color:${col}">${v > 0 ? '+' : ''}${v.toFixed(2)}%</span><small>Latest</small>`;
 }
-function renderDrawerTitle(r) {
-  const el = document.getElementById('drawerTitle');
-  if (!el || !r) return;
-  const t = r['หุ้น'];
-  el.innerHTML = `<span>${escapeHtml(t)}</span>${renderHoldingBadge(t, r['ชื่อ port'])}`;
-}
+
 function renderDrawerSummary(r) {
   const basis = state.basis;
   const sym = currencySymbol();
   const t = r['หุ้น'];
-  const pp = Number(basis === 'AVG' ? r['กำไร% AVG'] : r['กำไร% FIFO']) || 0;
+  const pp = Number(r['กำไร% AVG']) || 0;
   const up = pp >= 0;
   const tile = (l, v, c) => `<div class="dr-tile"><div class="dr-l">${l}</div><div class="dr-v ${c || ''}">${v}</div></div>`;
-  renderDrawerTitle(r);
+  document.getElementById('drawerTitle').textContent = t;
   document.getElementById('drawerActions').innerHTML =
     `<button class="mini-btn" data-trade="ซื้อ" data-ticker="${t}">BUY</button>` +
     `<button class="mini-btn" data-trade="ขาย" data-ticker="${t}">SELL</button>`;
@@ -3514,9 +3497,9 @@ function renderDrawerSummary(r) {
         <div class="dr-basis">${basis}</div>
       </div>
       ${tile('Price', sym + fmt(Number(r['price']) || 0))}
-      ${tile('Average Cost', sym + fmt(Number(r['ราคา FIFO']) || 0),
+      ${tile('Average Cost', sym + fmt(Number(r['ราคา AVG']) || 0),
   (() => {
-    const a = Number(r['ราคา FIFO']) || 0, p = Number(r['price']) || 0;
+    const a = Number(r['ราคา AVG']) || 0, p = Number(r['price']) || 0;
     return a && p ? (a < p ? 'up' : (a > p ? 'down' : '')) : '';
   })())}
     </div>
@@ -3698,9 +3681,9 @@ function drawStockChart(ticker, rows, days) {
   };
   setChartPct(candles.length - 1, true);
 
-  // เส้นต้นทุนเฉลี่ย (FIFO) ของหุ้นตัวนี้
+  // เส้นต้นทุนเฉลี่ย (AVG) ของหุ้นตัวนี้
   const srow = (state.summary?.rows || []).find(r => r['หุ้น'] === ticker && (state.port === 'ALL' || r['ชื่อ port'] === state.port));
-  const avg = srow ? Number(srow['ราคา FIFO']) || 0 : 0;
+  const avg = srow ? Number(srow['ราคา AVG']) || 0 : 0;
 
   // ช่วงแกน Y ให้ครอบทุกไส้เทียน
   const lo = Math.min(...candles.map(x => x.l));
