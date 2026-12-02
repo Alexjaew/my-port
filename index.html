@@ -1896,19 +1896,19 @@ function currencySymbol() {
   return isThaiPortSelected() ? '฿' : '$';
 }
 
-// ฟิลด์ที่เป็น "จำนวนเงิน" (ต้องแปลงสกุลเงิน) ต่างจาก % หรือจำนวนหุ้นที่ไม่ต้องแปลง
-const CURRENCY_FIELDS = ['price', 'มูลค่าปัจจุบัน', 'ทุน  FIFO', 'ราคา FIFO', 'ทุน  AVG', 'ทุน AVG', 'ราคา AVG', 'กำไร AVG', 'กำไร FIFO'];
+// ฟิลด์ที่เป็น "จำนวนเงิน" (ต้องแปลงสกุลเงิน) ให้ตรงกับหัวคอลัมน์ในชีต Summary
+const CURRENCY_FIELDS = ['price', 'มูลค่าปัจจุบัน', 'ทุน FIFO', 'ราคา FIFO', 'ทุน AVG', 'ราคา AVG', 'กำไร AVG', 'กำไร FIFO'];
 
-// ดึงต้นทุนรวมตามฐาน AVG (ใช้คอลัมน์ในชีตถ้ามี หรือคำนวณจาก มูลค่าปัจจุบัน - กำไร AVG)
+// ดึงต้นทุนรวมตามฐาน AVG หรือ FIFO
 function getCostBasis(r, basis = state.basis) {
   if (basis === 'AVG') {
-    const direct = Number(r['ทุน  AVG'] ?? r['ทุน AVG']);
+    const direct = Number(r['ทุน AVG']);
     if (isFinite(direct) && direct > 0) return direct;
     const val = Number(r['มูลค่าปัจจุบัน']) || 0;
     const pl = Number(r['กำไร AVG']);
     if (isFinite(pl)) return Math.max(0, val - pl);
   }
-  return Number(r['ทุน  FIFO']) || 0;
+  return Number(r['ทุน FIFO']) || 0;
 }
 
 // ดึงต้นทุนเฉลี่ยต่อหุ้นตามฐาน AVG
