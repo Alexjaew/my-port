@@ -2333,7 +2333,7 @@ async function renderDonutChart() {
   const sorted = [...rows].sort((a,b) => (Number(b['มูลค่าปัจจุบัน'])||0) - (Number(a['มูลค่าปัจจุบัน'])||0));
   const stockTotal = sorted.reduce((s,r) => s + (Number(r['มูลค่าปัจจุบัน'])||0), 0);
   const isThai = isThaiPortSelected();
-  const cashBalance = isThai ? 0 : getCashBalance(); // เงินสดเป็น USD เสมอ ไม่รวมเข้าสัดส่วนตอนดูพอร์ตไทย (คนละสกุลเงิน)
+  const cashBalance = (isThai || SHARE_EXCLUDES_CASH) ? 0 : getCashBalance();
 
   // รวมเงินสดเข้าไปเป็นอีกชิ้นหนึ่งของสัดส่วนด้วย
   const items = sorted.map(r => ({
@@ -2640,7 +2640,7 @@ function renderAllocList() {
   const basis = state.basis;
   const sym = currencySymbol();
   const sorted = [...rows].sort((a,b) => (Number(b['มูลค่าปัจจุบัน'])||0) - (Number(a['มูลค่าปัจจุบัน'])||0));
-  const total = sorted.reduce((s,r) => s + (Number(r['มูลค่าปัจจุบัน'])||0), 0) || 1;
+ const total = shareDenominator(sorted);
 
   el.innerHTML = sorted.map((r, i) => {
     const value = Number(r['มูลค่าปัจจุบัน']) || 0;
@@ -2702,7 +2702,7 @@ function renderAllocList() {
               <div class="alloc-bar-fill" style="width:${pct.toFixed(1)}%;background:${color}"></div>
             </div>
             <div class="alloc-pct-row">
-              <span class="alloc-pct">${pct.toFixed(1)}% of portfolio</span>
+              <span class="alloc-pct">${pct.toFixed(1)}% ${SHARE_EXCLUDES_CASH ? 'of stocks' : 'of portfolio'}</span>
               <button class="alloc-target-add-btn" data-ticker="${ticker}">+ Set target</button>
             </div>
           </div>
@@ -3379,7 +3379,14 @@ function renderHoldingBadge(ticker, port) {
     : '';
   return `<span class="hr-hold" title="${escapeHtml(titleDate)}"><i class="ti ti-clock"></i>${escapeHtml(label)}</span>`;
 }
-
+// ฐานเดียวสำหรับ % รายตัวทั้งแอพ: true = ไม่รวมเงินสด, false = รวมเงินสด
+const SHARE_EXCLUDES_CASH = true;
+function shareDenominator(rows) {
+  const stock = rows.reduce((a, r) => a + (Number(r['มูลค่าปัจจุบัน']) || 0), 0);
+  if (SHARE_EXCLUDES_CASH) return stock || 1;
+  const cash = isThaiPortSelected() ? 0 : Math.max(Number(getCashBalance()) || 0, 0);
+  return (stock + cash) || 1;
+}
 function renderHoldingsTable() {
   const box = document.getElementById('holdingsTable');
   if (!box) return;
@@ -3393,13 +3400,14 @@ function renderHoldingsTable() {
   const sorted = [...rows].sort((a,b) => (Number(b['มูลค่าปัจจุบัน'])||0) - (Number(a['มูลค่าปัจจุบัน'])||0));
   holdingsSorted = sorted;
   const base = getShareBase(sorted), total = base.total;
+  const den = shareDenominator(sorted);   // ตัวหารเดียวกันทั้งแอพ
 
   const cashRow = base.cash > 0 ? `
     <div class="hrow hrow-cash">
       <span class="ht-logo"><span class="ht-fb" style="display:flex;background:#64748B">$</span></span>
       <div class="hr-mid">
         <div class="hr-top"><b>Cash</b></div>
-        <div class="hr-sub"></div>
+        <div class="hr-sub">of total portfolio</div>
       </div>
       <div class="hr-right">
         <div class="hr-val">${(base.cash/total*100).toFixed(1)}%</div>
@@ -3412,14 +3420,12 @@ function renderHoldingsTable() {
     const val = Number(r['มูลค่าปัจจุบัน']) || 0;
     const pp = Number(basis === 'AVG' ? r['กำไร% AVG'] : r['กำไร% FIFO']) || 0;
     const color = CHART_COLORS[i % CHART_COLORS.length];
-    const weight = val / total * 100;
+    const weight = val / den * 100;
     const tgt = Number(state.allocTargets[t]) || 0;
-    const stockPct = base.stock ? val / base.stock * 100 : 0;   // เทียบแบบเดียวกับตอนตั้งเป้าในแผงรายละเอียด (ไม่รวมเงินสด)
     const hasT = tgt > 0;
-    const ratio = hasT ? stockPct / tgt : 0;
+    const ratio = hasT ? weight / tgt : 0;
     const over = hasT && ratio > 1;
     const barW = hasT ? Math.min(ratio, 1) * 100 : weight;
-        // ใช้สีชุดเดียวกับแถบเป้าหมายในแผงรายละเอียดหุ้น (เขียว -> เหลือง -> แดง, เกินเป้า = แดงเข้ม)
     const barColor = !hasT ? 'var(--ink-soft)' : (over ? '#D9483B' : getRoomColor(ratio));
     const tgLabel = hasT ? `<span class="hr-tg ${over ? 'over' : ''}">${over ? 'Over' : 'Target'} ${+tgt.toFixed(1)}%</span>` : '';
     const price = Number(r['price']) || 0;
@@ -3430,7 +3436,7 @@ function renderHoldingsTable() {
     return `<div class="hrow ht-row" data-i="${i}">
       <span class="ht-logo"><img src="${logoSources(t)[0]}" data-t="${t}" alt="" loading="lazy" onerror="logoErr(this)"><span class="ht-fb" style="display:none;background:${color}">${String(t).charAt(0)}</span></span>
       <div class="hr-mid">
-               <div class="hr-top"><b>${t}</b><span class="hr-w"><i class="ti ti-chart-pie-2"></i>${weight.toFixed(1)}%</span>${tgLabel}</div>
+        <div class="hr-top"><b>${t}</b><span class="hr-w"><i class="ti ti-chart-pie-2"></i>${weight.toFixed(1)}%</span>${tgLabel}</div>
         <div class="hr-sub">${sub}</div>
         <div class="hr-bar"><div class="hr-bar-fill" style="width:${barW.toFixed(1)}%;background:${barColor}"></div></div>
       </div>
