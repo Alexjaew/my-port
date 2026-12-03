@@ -2003,7 +2003,7 @@ function renderHero() {
   });
 
   // เงินสดเป็น USD เสมอ ไม่รวมกับพอร์ตไทย
-  const cashBalance = (isThai || SHARE_EXCLUDES_CASH) ? 0 : getCashBalance();
+  const cashBalance = isThai ? 0 : getCashBalance();
   const totalValue = marketValue + (cashBalance > 0 ? cashBalance : 0);
 
   // ===== ตัวใหญ่: ผลตอบแทนรวม % =====
@@ -2335,7 +2335,8 @@ async function renderDonutChart() {
   const sorted = [...rows].sort((a,b) => (Number(b['มูลค่าปัจจุบัน'])||0) - (Number(a['มูลค่าปัจจุบัน'])||0));
   const stockTotal = sorted.reduce((s,r) => s + (Number(r['มูลค่าปัจจุบัน'])||0), 0);
   const isThai = isThaiPortSelected();
-  const cashBalance = (isThai || ) ? 0 : getCashBalance();
+ const cashBalance = (isThai || SHARE_EXCLUDES_CASH) ? 0 : getCashBalance();
+  
 
   // รวมเงินสดเข้าไปเป็นอีกชิ้นหนึ่งของสัดส่วนด้วย
   const items = sorted.map(r => ({
