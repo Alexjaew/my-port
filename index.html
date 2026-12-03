@@ -1387,6 +1387,8 @@
 @media (max-width:380px){.dr-toprow .dr-price{font-size:20px}.dr-toprow .dr-v{font-size:12.5px}}
 .dr-chart-note{margin-top:6px;font-size:10.5px;color:var(--ink-soft);min-height:0}
 .dr-chart-msg{display:flex;align-items:center;justify-content:center;height:100%;font-size:12px;color:var(--ink-soft)}
+  .hrow-cash{cursor:pointer}
+.hrow-cash:hover{border-color:var(--accent)}
 </style>
 </head>
 <body>
@@ -2001,7 +2003,7 @@ function renderHero() {
   });
 
   // เงินสดเป็น USD เสมอ ไม่รวมกับพอร์ตไทย
-  const cashBalance = isThai ? 0 : getCashBalance();
+  const cashBalance = (isThai || SHARE_EXCLUDES_CASH) ? 0 : getCashBalance();
   const totalValue = marketValue + (cashBalance > 0 ? cashBalance : 0);
 
   // ===== ตัวใหญ่: ผลตอบแทนรวม % =====
@@ -2333,7 +2335,7 @@ async function renderDonutChart() {
   const sorted = [...rows].sort((a,b) => (Number(b['มูลค่าปัจจุบัน'])||0) - (Number(a['มูลค่าปัจจุบัน'])||0));
   const stockTotal = sorted.reduce((s,r) => s + (Number(r['มูลค่าปัจจุบัน'])||0), 0);
   const isThai = isThaiPortSelected();
-  const cashBalance = (isThai || SHARE_EXCLUDES_CASH) ? 0 : getCashBalance();
+  const cashBalance = (isThai || ) ? 0 : getCashBalance();
 
   // รวมเงินสดเข้าไปเป็นอีกชิ้นหนึ่งของสัดส่วนด้วย
   const items = sorted.map(r => ({
@@ -3379,13 +3381,62 @@ function renderHoldingBadge(ticker, port) {
     : '';
   return `<span class="hr-hold" title="${escapeHtml(titleDate)}"><i class="ti ti-clock"></i>${escapeHtml(label)}</span>`;
 }
-// ฐานเดียวสำหรับ % รายตัวทั้งแอพ: true = ไม่รวมเงินสด, false = รวมเงินสด
+// ฐานเดียวสำหรับ % รายตัวทั้งแอพ: false = รวมเงินสด (ทุกตัว + Cash รวมกัน 100%)
 const SHARE_EXCLUDES_CASH = false;
 function shareDenominator(rows) {
   const stock = rows.reduce((a, r) => a + (Number(r['มูลค่าปัจจุบัน']) || 0), 0);
   if (SHARE_EXCLUDES_CASH) return stock || 1;
   const cash = isThaiPortSelected() ? 0 : Math.max(Number(getCashBalance()) || 0, 0);
   return (stock + cash) || 1;
+}
+
+// ผลรวมเป้าหมายทั้งพอร์ต (นับหุ้นแต่ละตัวครั้งเดียว + เงินสด เก็บใน allocTargets['CASH'])
+function getTargetSums() {
+  const seen = new Set();
+  let stock = 0;
+  ((state.summary && state.summary.rows) || []).forEach(r => {
+    const t = r['หุ้น'];
+    if (t === 'USD' || seen.has(t)) return;
+    seen.add(t);
+    stock += Number(state.allocTargets[t]) || 0;
+  });
+  const cash = Number(state.allocTargets['CASH']) || 0;
+  return { stock, cash, total: stock + cash };
+}
+function commitTargets() {
+  saveAllocTargets();
+  saveAllocTargetsToServer();
+  renderHoldingsTable();
+}
+function editCashTarget() {
+  const s = getTargetSums();
+  const suggest = Math.max(0, Math.round((100 - s.stock) * 100) / 100);
+  const cur = state.allocTargets['CASH'];
+  const input = prompt('Target cash allocation (% of total portfolio). Leave empty to remove:', cur !== undefined ? cur : suggest);
+  if (input === null) return;
+  if (input.trim() === '') {
+    delete state.allocTargets['CASH'];
+  } else {
+    const v = Number(input);
+    if (isNaN(v) || v < 0 || v > 100) { alert('Please enter a number between 0 and 100'); return; }
+    state.allocTargets['CASH'] = v;
+  }
+  commitTargets();
+}
+function fillCashTarget() {
+  const s = getTargetSums();
+  state.allocTargets['CASH'] = Math.max(0, Math.round((100 - s.stock) * 100) / 100);
+  commitTargets();
+}
+function normalizeTargets() {
+  const s = getTargetSums();
+  if (s.total <= 0) return;
+  if (!confirm('Scale all targets (stocks + cash) proportionally so they add up to exactly 100%?')) return;
+  const k = 100 / s.total;
+  Object.keys(state.allocTargets).forEach(t => {
+    state.allocTargets[t] = Math.round((Number(state.allocTargets[t]) || 0) * k * 100) / 100;
+  });
+  commitTargets();
 }
 function renderHoldingsTable() {
   const box = document.getElementById('holdingsTable');
@@ -3400,22 +3451,59 @@ function renderHoldingsTable() {
   const sorted = [...rows].sort((a,b) => (Number(b['มูลค่าปัจจุบัน'])||0) - (Number(a['มูลค่าปัจจุบัน'])||0));
   holdingsSorted = sorted;
   const base = getShareBase(sorted), total = base.total;
-  const den = shareDenominator(sorted);   // ตัวหารเดียวกันทั้งแอพ
+  const den = shareDenominator(sorted);
 
-  const cashRow = base.cash > 0 ? `
-    <div class="hrow hrow-cash">
+  // ---------- แถวเงินสด (มีเป้าหมาย แก้ไขได้ด้วยการกดที่การ์ด) ----------
+  const cashTgt = Number(state.allocTargets['CASH']) || 0;
+  const showCash = !isThaiPortSelected() && (base.cash > 0 || cashTgt > 0);
+  let cashRow = '';
+  if (showCash) {
+    const cashPct = base.cash / den * 100;
+    const cHas = cashTgt > 0;
+    const cRatio = cHas ? cashPct / cashTgt : 0;
+    const cOver = cHas && cRatio > 1;
+    const cBarW = cHas ? Math.min(cRatio, 1) * 100 : cashPct;
+    const cBarColor = !cHas ? 'var(--ink-soft)' : (cOver ? '#D9483B' : getRoomColor(cRatio));
+    const cTg = cHas
+      ? `<span class="hr-tg ${cOver ? 'over' : ''}">${cOver ? 'Over' : 'Target'} ${+cashTgt.toFixed(1)}%</span>`
+      : `<span class="hr-tg">Set target</span>`;
+    cashRow = `
+    <div class="hrow hrow-cash" data-act="cash-target" title="Tap to set cash target">
       <span class="ht-logo"><span class="ht-fb" style="display:flex;background:#64748B">$</span></span>
       <div class="hr-mid">
-        <div class="hr-top"><b>Cash</b></div>
-        <div class="hr-sub">of total portfolio</div>
+        <div class="hr-top"><b>Cash</b><span class="hr-w"><i class="ti ti-chart-pie-2"></i>${cashPct.toFixed(1)}%</span>${cTg}</div>
+        <div class="hr-sub">$${fmt(base.cash)}</div>
+        <div class="hr-bar"><div class="hr-bar-fill" style="width:${cBarW.toFixed(1)}%;background:${cBarColor}"></div></div>
       </div>
       <div class="hr-right">
-        <div class="hr-val">${(base.cash/total*100).toFixed(1)}%</div>
-        <div style="font:500 11px var(--mono);color:var(--ink-soft);margin-top:3px">$${fmt(base.cash)}</div>
+        <div class="hr-val" style="color:var(--ink-soft)"><i class="ti ti-pencil" style="font-size:15px"></i></div>
       </div>
-    </div>` : '';
+    </div>`;
+  }
 
-  box.innerHTML = '<div class="hlist">' + sorted.map((r, i) => {
+  // ---------- แถบสรุปผลรวมเป้าหมาย (เฉพาะมุมมอง All Asset) ----------
+  let sumBar = '';
+  if (state.port === 'ALL' && !isThaiPortSelected()) {
+    const s = getTargetSums();
+    const diff = s.total - 100;
+    let status, btn = '';
+    if (Math.abs(diff) < 0.05) {
+      status = `<span class="alloc-sum-status ontarget">✓ Exactly 100%</span>`;
+    } else if (diff > 0) {
+      status = `<span class="alloc-sum-status over">Over 100% by ${fmt(diff,1)}%</span>`;
+      btn = `<button class="alloc-normalize-btn" data-act="normalize"><i class="ti ti-adjustments-horizontal"></i> Normalize</button>`;
+    } else {
+      status = `<span class="alloc-sum-status under">${fmt(Math.abs(diff),1)}% short of 100%</span>`;
+      if (s.stock <= 100) btn = `<button class="alloc-normalize-btn" data-act="fill-cash"><i class="ti ti-cash"></i> Rest to Cash</button>`;
+    }
+    sumBar = `
+    <div class="alloc-sum-bar" style="margin-bottom:10px">
+      <span class="alloc-sum-label">Total target: <b>${fmt(s.total,1)}%</b> <span style="opacity:.7">(stocks ${fmt(s.stock,1)}% + cash ${fmt(s.cash,1)}%)</span></span>
+      <div style="display:flex;align-items:center;gap:8px;">${status}${btn}</div>
+    </div>`;
+  }
+
+  box.innerHTML = sumBar + '<div class="hlist">' + sorted.map((r, i) => {
     const t = r['หุ้น'];
     const val = Number(r['มูลค่าปัจจุบัน']) || 0;
     const pp = Number(basis === 'AVG' ? r['กำไร% AVG'] : r['กำไร% FIFO']) || 0;
@@ -3886,6 +3974,14 @@ function closeStockDrawer() {
   document.getElementById('stockDrawer').setAttribute('aria-hidden', 'true');
 }
 document.getElementById('holdingsTable').addEventListener('click', (e) => {
+  const a = e.target.closest('[data-act]');
+  if (a) {
+    const act = a.dataset.act;
+    if (act === 'cash-target') editCashTarget();
+    else if (act === 'normalize') normalizeTargets();
+    else if (act === 'fill-cash') fillCashTarget();
+    return;
+  }
   const b = e.target.closest('[data-trade]');
   if (b) { quickTrade(b.dataset.ticker, b.dataset.trade); return; }
   const row = e.target.closest('.ht-row');
