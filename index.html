@@ -2003,7 +2003,7 @@ function renderHero() {
   });
 
   // เงินสดเป็น USD เสมอ ไม่รวมกับพอร์ตไทย
-  const cashBalance = isThai ? 0 : getCashBalance();
+  const cashBalance = (isThai || SHARE_EXCLUDES_CASH) ? 0 : getCashBalance();
   const totalValue = marketValue + (cashBalance > 0 ? cashBalance : 0);
 
   // ===== ตัวใหญ่: ผลตอบแทนรวม % =====
