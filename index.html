@@ -2448,7 +2448,7 @@ function renderPLChart() {
       value:  Number(r['มูลค่าปัจจุบัน']) || 0,
       plPct:  isFinite(raw) ? parseFloat((raw * 100).toFixed(2)) : 0
     };
-  }).sort((a, b) => (a.plPct - b.plPct) || a.ticker.localeCompare(b.ticker));
+  }).sort((a, b) => (b.value - a.value) || a.ticker.localeCompare(b.ticker));
 
   const tickers   = withData.map(r => r.ticker);
   const values    = withData.map(r => r.value);
