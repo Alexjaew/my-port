@@ -1557,7 +1557,7 @@
         <div class="field">
           <label class="field-label"></label>
           <div style="display:flex;gap:6px;align-items:center">
-            <input type="number" id="fShares" placeholder="0.000000" inputmode="decimal" style="flex:1;min-width:0">
+            <input type="number" id="fShares" placeholder="Auto (optional)" inputmode="decimal" style="flex:1;min-width:0">
             <button type="button" id="sellAllBtn" style="display:none;flex:0 0 auto;padding:8px 10px;border-radius:8px;border:1px solid var(--loss);background:var(--loss-soft);color:var(--loss);font-size:11.5px;font-weight:600;cursor:pointer;white-space:nowrap">Sell All</button>
           </div>
         </div>
@@ -3243,18 +3243,35 @@ document.getElementById('sellAllBtn').addEventListener('click', () => {
   }
 });
 
+// ถ้าไม่กรอกจำนวนหุ้น: คำนวณจาก เงินลงทุน ÷ ราคาปัจจุบัน
+// 1) ราคาจากพอร์ตที่ถืออยู่ 2) ถ้าเป็นหุ้นใหม่ ใช้ราคาปิดล่าสุดจาก price_history
+async function resolveSharesFromAmount(port, stock, amount) {
+  const row = (state.summary?.rows || []).find(r => r['หุ้น'] === stock && r['ชื่อ port'] === port)
+           || (state.summary?.rows || []).find(r => r['หุ้น'] === stock);
+  let price = row ? Number(row['price']) || 0 : 0;
+  if (!price) {
+    const market = (row && isThaiPortName(row['ชื่อ port'])) || /\.BK$/i.test(stock) ? 'TH' : null;
+    const res = await api('price_history', { ticker: stock, days: 30, market, ohlc: 1 });
+    const rows = Array.isArray(res.rows) ? res.rows : [];
+    const last = rows[rows.length - 1];
+    if (last) price = Number(last.length >= 5 ? last[4] : last[1]) || 0;
+  }
+  if (!price) return null;
+  return (Number(amount) / price).toFixed(6);
+}
+
 document.getElementById('submitBtn').onclick = async () => {
   const btn = document.getElementById('submitBtn');
   const msg = document.getElementById('formMsg');
   const port = document.getElementById('fPort').value;
   const stock = document.getElementById('fStock').value.trim().toUpperCase();
   const amount = document.getElementById('fAmount').value;
-  const shares = document.getElementById('fShares').value;
+  let shares = document.getElementById('fShares').value;
   const date = document.getElementById('fDate').value;
   const note = document.getElementById('fNote').value.trim();
 
-  if (!port || !stock || !amount || !shares) {
-    msg.textContent = 'Please fill in all fields';
+  if (!port || !stock || !amount) {
+    msg.textContent = 'Please enter the ticker and amount';
     msg.className = 'form-msg error';
     return;
   }
@@ -3265,6 +3282,16 @@ document.getElementById('submitBtn').onclick = async () => {
   msg.className = 'form-msg';
 
   try {
+    if (!shares) {
+      msg.textContent = 'Calculating shares from current price...';
+      shares = await resolveSharesFromAmount(port, stock, amount);
+      msg.textContent = '';
+      if (!shares) {
+        msg.textContent = 'Could not find a price for ' + stock + ' — please enter the number of shares';
+        msg.className = 'form-msg error';
+        return;
+      }
+    }
     const payload = editingTxn
       ? { endpoint: 'updateTransaction', row: editingTxn['_row'], originalStock: editingTxn['รายการ'], port, txnAction: selectedAction, stock, totalAmount: amount, shares, date, note }
       : { endpoint: 'addTransaction', port, txnAction: selectedAction, stock, totalAmount: amount, shares, date, note };
