@@ -1563,6 +1563,15 @@
         </div>
       </div>
 
+      <div class="field" id="sellPctField" style="display:none">
+        <label class="field-label">Sell by percent (optional)</label>
+        <div style="display:flex;gap:6px;align-items:center">
+          <input type="number" id="fSellPct" placeholder="e.g. 25" inputmode="decimal" min="0" max="100" step="any" style="flex:1;min-width:0">
+          <span style="font-size:14px;color:var(--ink-soft)">%</span>
+        </div>
+        <div id="sellPctHint" style="margin-top:6px;font-size:12px;color:var(--ink-soft);font-family:var(--mono)"></div>
+      </div>
+
       <div class="field">
         <label class="field-label">Date</label>
         <input type="date" id="fDate">
@@ -3138,6 +3147,7 @@ function openSheet() {
   selectedAction = 'ซื้อ';
   document.querySelectorAll('.action-btn').forEach(b => b.classList.toggle('active', b.dataset.action === 'ซื้อ'));
   document.getElementById('sellAllBtn').style.display = 'none';
+  setSellPctVisible(false);
   const portSel = document.getElementById('fPort');
   if ([...portSel.options].some(o => o.value === '1 St')) portSel.value = '1 St';
   sheet.classList.add('open');
@@ -3155,6 +3165,7 @@ function openEditSheet(t) {
   selectedAction = t['action'] === 'ขาย' ? 'ขาย' : 'ซื้อ';
   document.querySelectorAll('.action-btn').forEach(b => b.classList.toggle('active', b.dataset.action === selectedAction));
   document.getElementById('sellAllBtn').style.display = selectedAction === 'ขาย' ? 'block' : 'none';
+  setSellPctVisible(selectedAction === 'ขาย');
 
   document.getElementById('fStock').value = t['รายการ'] || '';
   document.getElementById('fAmount').value = Number(t['รวม $']) || '';
@@ -3223,9 +3234,53 @@ document.querySelector('.action-toggle').addEventListener('click', (e) => {
   btn.classList.add('active');
   selectedAction = btn.dataset.action;
   document.getElementById('sellAllBtn').style.display = selectedAction === 'ขาย' ? 'block' : 'none';
+  setSellPctVisible(selectedAction === 'ขาย');
 });
 
+function setSellPctVisible(show) {
+  document.getElementById('sellPctField').style.display = show ? 'block' : 'none';
+  document.getElementById('fSellPct').value = '';
+  document.getElementById('sellPctHint').textContent = '';
+}
+
+// ขายเป็น %: จำนวนหุ้นที่ขาย = หุ้นที่ถือ x % / มูลค่า = หุ้นที่ขาย x ราคาปัจจุบัน
+function applySellPct() {
+  const hint = document.getElementById('sellPctHint');
+  const raw = document.getElementById('fSellPct').value;
+  hint.style.color = 'var(--ink-soft)';
+  if (raw === '') { hint.textContent = ''; return; }
+
+  const pct = Number(raw);
+  const port = document.getElementById('fPort').value;
+  const stock = document.getElementById('fStock').value.trim().toUpperCase();
+  const fail = (t) => { hint.style.color = 'var(--loss)'; hint.textContent = t; };
+
+  if (!isFinite(pct) || pct <= 0 || pct > 100) return fail('Enter a percent between 0 and 100');
+  if (!stock) return fail('Enter the ticker first');
+
+  const row = (state.summary?.rows || []).find(r => r['หุ้น'] === stock && r['ชื่อ port'] === port);
+  if (!row) return fail('"' + stock + '" not found in portfolio "' + port + '"');
+
+  const held = Number(row['จำนวนหุ้น']) || 0;
+  const price = Number(row['price']) || 0;
+  if (held <= 0) return fail('No shares of ' + stock + ' left to sell');
+  if (!price) return fail('No current price for ' + stock);
+
+  const sellShares = pct >= 100 ? held : held * pct / 100;
+  const sellAmount = sellShares * price;
+  document.getElementById('fShares').value = pct >= 100 ? held : sellShares.toFixed(6);
+  document.getElementById('fAmount').value = sellAmount.toFixed(2);
+
+  const sym = isThaiPortName(port) ? '฿' : '$';
+  hint.textContent = pct + '% of ' + fmt(held, 4) + ' shares = ' + fmt(sellShares, 4) + ' shares ≈ ' + sym + fmt(sellAmount);
+}
+document.getElementById('fSellPct').addEventListener('input', applySellPct);
+document.getElementById('fStock').addEventListener('input', () => { if (document.getElementById('fSellPct').value !== '') applySellPct(); });
+document.getElementById('fPort').addEventListener('change', () => { if (document.getElementById('fSellPct').value !== '') applySellPct(); });
+
 document.getElementById('sellAllBtn').addEventListener('click', () => {
+  document.getElementById('fSellPct').value = '';
+  document.getElementById('sellPctHint').textContent = '';
   const port = document.getElementById('fPort').value;
   const stock = document.getElementById('fStock').value.trim().toUpperCase();
   if (!stock) { alert('Please enter the ticker first'); return; }
