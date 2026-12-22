@@ -1563,13 +1563,8 @@
         </div>
       </div>
 
-      <div class="field" id="sellPctField" style="display:none">
-        <label class="field-label">Sell by percent (optional)</label>
-        <div style="display:flex;gap:6px;align-items:center">
-          <input type="number" id="fSellPct" placeholder="e.g. 25" inputmode="decimal" min="0" max="100" step="any" style="flex:1;min-width:0">
-          <span style="font-size:14px;color:var(--ink-soft)">%</span>
-        </div>
-        <div id="sellPctHint" style="margin-top:6px;font-size:12px;color:var(--ink-soft);font-family:var(--mono)"></div>
+      <div id="sellPctField" style="display:none;margin:-4px 0 14px">
+        <div id="sellPctHint" style="font-size:12.5px;font-weight:600;font-family:var(--mono);color:var(--ink-soft)"></div>
       </div>
 
       <div class="field">
@@ -3171,6 +3166,7 @@ function openEditSheet(t) {
   document.getElementById('fAmount').value = Number(t['รวม $']) || '';
   document.getElementById('fShares').value = Number(t['จำนวนหุ้น']) || '';
   document.getElementById('fNote').value = t['note'] || '';
+  updateSellPctHint();
 
   const rawDate = t['_date'] || t['Date'] || null;
   const d = rawDate ? new Date(rawDate) : null;
@@ -3239,48 +3235,44 @@ document.querySelector('.action-toggle').addEventListener('click', (e) => {
 
 function setSellPctVisible(show) {
   document.getElementById('sellPctField').style.display = show ? 'block' : 'none';
-  document.getElementById('fSellPct').value = '';
   document.getElementById('sellPctHint').textContent = '';
+  if (show) updateSellPctHint();
 }
 
-// ขายเป็น %: จำนวนหุ้นที่ขาย = หุ้นที่ถือ x % / มูลค่า = หุ้นที่ขาย x ราคาปัจจุบัน
-function applySellPct() {
+// แสดง % ของหุ้นที่ถืออยู่ ที่กำลังจะขาย (จากจำนวนหุ้นที่กรอก หรือจากจำนวนเงิน ÷ ราคาปัจจุบัน)
+function updateSellPctHint() {
+  const box = document.getElementById('sellPctField');
   const hint = document.getElementById('sellPctHint');
-  const raw = document.getElementById('fSellPct').value;
+  if (selectedAction !== 'ขาย') { box.style.display = 'none'; return; }
+  box.style.display = 'block';
   hint.style.color = 'var(--ink-soft)';
-  if (raw === '') { hint.textContent = ''; return; }
 
-  const pct = Number(raw);
+  const amount = Number(document.getElementById('fAmount').value) || 0;
+  const sharesIn = Number(document.getElementById('fShares').value) || 0;
   const port = document.getElementById('fPort').value;
   const stock = document.getElementById('fStock').value.trim().toUpperCase();
-  const fail = (t) => { hint.style.color = 'var(--loss)'; hint.textContent = t; };
-
-  if (!isFinite(pct) || pct <= 0 || pct > 100) return fail('Enter a percent between 0 and 100');
-  if (!stock) return fail('Enter the ticker first');
+  if (!stock || (!amount && !sharesIn)) { hint.textContent = ''; return; }
 
   const row = (state.summary?.rows || []).find(r => r['หุ้น'] === stock && r['ชื่อ port'] === port);
-  if (!row) return fail('"' + stock + '" not found in portfolio "' + port + '"');
+  const held = row ? Number(row['จำนวนหุ้น']) || 0 : 0;
+  const price = row ? Number(row['price']) || 0 : 0;
+  if (!row || held <= 0) { hint.textContent = ''; return; }
 
-  const held = Number(row['จำนวนหุ้น']) || 0;
-  const price = Number(row['price']) || 0;
-  if (held <= 0) return fail('No shares of ' + stock + ' left to sell');
-  if (!price) return fail('No current price for ' + stock);
+  let pct = 0;
+  if (sharesIn > 0) pct = sharesIn / held * 100;
+  else if (price > 0) pct = (amount / price) / held * 100;
+  else { hint.textContent = ''; return; }
 
-  const sellShares = pct >= 100 ? held : held * pct / 100;
-  const sellAmount = sellShares * price;
-  document.getElementById('fShares').value = pct >= 100 ? held : sellShares.toFixed(6);
-  document.getElementById('fAmount').value = sellAmount.toFixed(2);
-
-  const sym = isThaiPortName(port) ? '฿' : '$';
-  hint.textContent = pct + '% of ' + fmt(held, 4) + ' shares = ' + fmt(sellShares, 4) + ' shares ≈ ' + sym + fmt(sellAmount);
+  hint.textContent = 'Selling ' + fmt(pct, 1) + '% of your ' + stock + ' holding';
+  if (pct > 100.0001) {
+    hint.style.color = 'var(--loss)';
+    hint.textContent += ' — more than you hold';
+  }
 }
-document.getElementById('fSellPct').addEventListener('input', applySellPct);
-document.getElementById('fStock').addEventListener('input', () => { if (document.getElementById('fSellPct').value !== '') applySellPct(); });
-document.getElementById('fPort').addEventListener('change', () => { if (document.getElementById('fSellPct').value !== '') applySellPct(); });
+['fAmount', 'fShares', 'fStock'].forEach(id => document.getElementById(id).addEventListener('input', updateSellPctHint));
+document.getElementById('fPort').addEventListener('change', updateSellPctHint);
 
 document.getElementById('sellAllBtn').addEventListener('click', () => {
-  document.getElementById('fSellPct').value = '';
-  document.getElementById('sellPctHint').textContent = '';
   const port = document.getElementById('fPort').value;
   const stock = document.getElementById('fStock').value.trim().toUpperCase();
   if (!stock) { alert('Please enter the ticker first'); return; }
@@ -3296,6 +3288,7 @@ document.getElementById('sellAllBtn').addEventListener('click', () => {
   if (currentPrice) {
     document.getElementById('fAmount').value = (sharesHeld * currentPrice).toFixed(2);
   }
+  updateSellPctHint();
 });
 
 // ถ้าไม่กรอกจำนวนหุ้น: คำนวณจาก เงินลงทุน ÷ ราคาปัจจุบัน
