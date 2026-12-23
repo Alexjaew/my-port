@@ -3595,7 +3595,7 @@ function renderHoldingsTable() {
     const price = Number(r['price']) || 0;
     const avg = getAvgPriceBasis(r, basis);
     const costCls = avg === 0 ? '' : (avg < price ? 'up' : (avg > price ? 'down' : ''));
-    let sub = ` ${sym}${fmt(price)} / <span class="hr-cost ${costCls}">${sym}${fmt(avg)}</span>`;
+    let sub = ` <span class="hr-cost ${costCls}">${sym}${fmt(avg)}</span> / ${sym}${fmt(price)}`;
     if (state.port === 'ALL' && r['ชื่อ port']) sub += ` - ${r['ชื่อ port']}`;
     return `<div class="hrow ht-row" data-i="${i}">
       <span class="ht-logo"><img src="${logoSources(t)[0]}" data-t="${t}" alt="" loading="lazy" onerror="logoErr(this)"><span class="ht-fb" style="display:none;background:${color}">${String(t).charAt(0)}</span></span>
