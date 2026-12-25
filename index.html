@@ -2974,6 +2974,40 @@ function renderTargetPriceResultHtml(row, priceStr, sym) {
   `;
 }
   
+// กำไร/ขาดทุนที่ขายแล้ว แบบต้นทุนเฉลี่ย (AVG) — เล่นซ้ำรายการตามลำดับเวลาแยกตามพอร์ต+หุ้น
+// ซื้อ: สะสมจำนวนหุ้นและเงินลงทุน / ขาย: กำไร = เงินที่ขายได้ - (ต้นทุนเฉลี่ยต่อหุ้น x จำนวนหุ้นที่ขาย)
+function computeAvgRealizedPL(txns) {
+  const ms = (t) => {
+    const raw = t['_date'] || t['Date'] || null;
+    const d = raw ? new Date(raw) : null;
+    return d && !isNaN(d.getTime()) ? d.getTime() : 0;
+  };
+  const sorted = txns
+    .filter(t => t['รายการ'])
+    .slice()
+    .sort((a, b) => (ms(a) - ms(b)) || ((Number(a['_row']) || 0) - (Number(b['_row']) || 0)));
+  const pos = {};   // key -> { shares, cost }
+  const out = {};   // _row -> realized P/L (AVG)
+  sorted.forEach(t => {
+    const key = (t['Port'] || '') + '|' + t['รายการ'];
+    const p = pos[key] || (pos[key] = { shares: 0, cost: 0 });
+    const sh = Number(t['จำนวนหุ้น']) || 0;
+    const amt = Number(t['รวม $']) || 0;
+    if (t['action'] === 'ซื้อ') {
+      p.shares += sh;
+      p.cost += amt;
+    } else if (t['action'] === 'ขาย' && p.shares > 0) {
+      const sold = Math.min(sh, p.shares);
+      const avg = p.cost / p.shares;
+      out[t['_row']] = amt - avg * sold;
+      p.cost -= avg * sold;
+      p.shares -= sold;
+      if (p.shares < 1e-9) { p.shares = 0; p.cost = 0; }
+    }
+  });
+  return out;
+}
+
 function renderTransactions() {
   const el = document.getElementById('txnList');
   const txns = state.transactions.filter(t => t['รายการ']).slice(0, 40);
@@ -2982,6 +3016,7 @@ function renderTransactions() {
     return;
   }
 
+  const avgPLByRow = computeAvgRealizedPL(state.transactions);
   const getTxnDateRaw = (t) => t['_date'] || t['Date'] || null;
   const groups = [];
   let currentKey = null;
@@ -3008,10 +3043,10 @@ function renderTransactions() {
       const shortDate = (parsedDate && !isNaN(parsedDate.getTime()))
         ? parsedDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
         : 'No date';
-      const fifoPL = Number(t['FIFO P/L']) || 0;
+      const avgPL = avgPLByRow[t['_row']] || 0;
       const txnSym = isThaiPortName(t['Port']) ? '฿' : '$';
-      const plHtml = fifoPL !== 0
-        ? `<div class="txn-pl ${fifoPL >= 0 ? 'gain' : 'loss'}">${fifoPL >= 0 ? '+' : ''}${txnSym}${fmt(fifoPL)}</div>`
+      const plHtml = Math.abs(avgPL) >= 0.005
+        ? `<div class="txn-pl ${avgPL >= 0 ? 'gain' : 'loss'}">${avgPL >= 0 ? '+' : ''}${txnSym}${fmt(avgPL)}</div>`
         : '';
       return `
         <div class="txn-row">
