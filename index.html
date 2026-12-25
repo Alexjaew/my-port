@@ -3043,7 +3043,14 @@ function renderTransactions() {
       const shortDate = (parsedDate && !isNaN(parsedDate.getTime()))
         ? parsedDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
         : 'No date';
-      const avgPL = avgPLByRow[t['_row']] || 0;
+      // ใช้ค่า 'AVG P/L' จากชีตโดยตรง (อ่านได้ทั้งตัวเลขและข้อความแบบ -$1.47) ถ้าไม่มีคอลัมน์นี้ค่อยใช้ค่าที่คำนวณเอง
+      let avgPL;
+      if (t['AVG P/L'] !== undefined) {
+        const raw = String(t['AVG P/L']).replace(/[^0-9.\-]/g, '');
+        avgPL = raw === '' || raw === '-' ? 0 : Number(raw) || 0;
+      } else {
+        avgPL = avgPLByRow[t['_row']] || 0;
+      }
       const txnSym = isThaiPortName(t['Port']) ? '฿' : '$';
       const plHtml = Math.abs(avgPL) >= 0.005
         ? `<div class="txn-pl ${avgPL >= 0 ? 'gain' : 'loss'}">${avgPL >= 0 ? '+' : ''}${txnSym}${fmt(avgPL)}</div>`
