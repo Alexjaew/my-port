@@ -3017,6 +3017,15 @@ function renderTransactions() {
   }
 
   const avgPLByRow = computeAvgRealizedPL(state.transactions);
+  // หาคอลัมน์ AVG P/L จากข้อมูลที่ Apps Script ส่งมา (ไม่สนช่องว่าง/ตัวพิมพ์เล็กใหญ่)
+  const normKey = (k) => String(k).replace(/\s+/g, '').toLowerCase();
+  const avgKey = (() => {
+    for (const t of state.transactions) {
+      const k = Object.keys(t).find(k => { const n = normKey(k); return n === 'avgp/l' || n === 'avgpl'; });
+      if (k) return k;
+    }
+    return null;
+  })();
   const getTxnDateRaw = (t) => t['_date'] || t['Date'] || null;
   const groups = [];
   let currentKey = null;
@@ -3045,8 +3054,8 @@ function renderTransactions() {
         : 'No date';
       // ใช้ค่า 'AVG P/L' จากชีตโดยตรง (อ่านได้ทั้งตัวเลขและข้อความแบบ -$1.47) ถ้าไม่มีคอลัมน์นี้ค่อยใช้ค่าที่คำนวณเอง
       let avgPL;
-      if (t['AVG P/L'] !== undefined) {
-        const raw = String(t['AVG P/L']).replace(/[^0-9.\-]/g, '');
+      if (avgKey) {
+        const raw = String(t[avgKey] ?? '').replace(/[^0-9.\-]/g, '');
         avgPL = raw === '' || raw === '-' ? 0 : Number(raw) || 0;
       } else {
         avgPL = avgPLByRow[t['_row']] || 0;
@@ -3077,6 +3086,10 @@ function renderTransactions() {
         ${rowsHtml}
       </div>`;
   }).join('');
+
+  if (!avgKey) {
+    el.insertAdjacentHTML('afterbegin', '<div style="margin:8px 0;padding:8px 10px;border-radius:10px;background:var(--paper);border:1px dashed var(--line);font-size:11.5px;color:var(--ink-soft)">The AVG P/L column was not received from Apps Script — showing a calculated value instead of the sheet value.</div>');
+  }
 
   el.querySelectorAll('.txn-edit').forEach(btn => {
     btn.addEventListener('click', () => {
